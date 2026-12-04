@@ -2,6 +2,7 @@ package com.berbersoft.soranfrenchapp.navigation
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
+    object Lessons : Screen("lessons")
     object Dictionary : Screen("dictionary")
     object Profile : Screen("profile")
     object SavedWords : Screen("saved_words")

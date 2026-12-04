@@ -51,7 +51,13 @@ fun PracticeScreen(
     var selectedAnswer by remember { mutableStateOf<String?>(null) }
     var showExplanation by remember { mutableStateOf(false) }
     var isAnswerCorrect by remember { mutableStateOf(false) }
-    
+    var showProgressDialog by remember { mutableStateOf(false) }
+    var progressSnapshot by remember { mutableStateOf(DailyGoalManager.getSnapshot()) }
+
+    val sessionSummary = remember(exerciseResults) {
+        LearningProgressEngine.calculateSessionStats(exerciseResults)
+    }
+
     LaunchedEffect(lessonId) {
         currentExercise = generateExercise(lessonId)
     }
@@ -67,19 +73,24 @@ fun PracticeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { navController.navigateUp() }) {
+            IconButton(onClick = {
+                if (exerciseResults.isNotEmpty()) {
+                    DailyGoalManager.recordSessionCompleted(exerciseResults)
+                }
+                navController.navigateUp()
+            }) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back"
                 )
             }
-            
+
             Text(
                 text = "Practice",
                 style = MaterialTheme.typography.headlineMedium
             )
-            
-            IconButton(onClick = { /* TODO: Show progress */ }) {
+
+            IconButton(onClick = { showProgressDialog = true }) {
                 Icon(
                     imageVector = Icons.Default.EmojiEvents,
                     contentDescription = "Progress"
@@ -87,7 +98,31 @@ fun PracticeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        // Live session & daily goal summary strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (sessionSummary.totalAnswered == 0) {
+                    "Session ready"
+                } else {
+                    "Score: ${sessionSummary.correctCount}/${sessionSummary.totalAnswered} (${sessionSummary.accuracyPercent}%)"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Daily: ${progressSnapshot.dailyProgress}/${progressSnapshot.dailyGoal}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Exercise Content
         currentExercise?.let { exercise ->
@@ -143,9 +178,10 @@ fun PracticeScreen(
                                 isCorrect = isAnswerCorrect,
                                 userAnswer = selectedAnswer
                             )
-                            
-                            // Update daily goal
-                            DailyGoalManager.incrementProgress()
+
+                            // Update daily goal & streak
+                            DailyGoalManager.recordAnswer(isAnswerCorrect)
+                            progressSnapshot = DailyGoalManager.getSnapshot()
                         } else {
                             // Next exercise
                             currentExercise = generateExercise(lessonId)
@@ -164,6 +200,72 @@ fun PracticeScreen(
             }
         }
     }
+
+    if (showProgressDialog) {
+        PracticeProgressDialog(
+            summary = sessionSummary,
+            snapshot = progressSnapshot,
+            onDismiss = { showProgressDialog = false },
+            onFinishSession = {
+                if (exerciseResults.isNotEmpty()) {
+                    DailyGoalManager.recordSessionCompleted(exerciseResults)
+                }
+                showProgressDialog = false
+                navController.navigateUp()
+            }
+        )
+    }
+}
+
+@Composable
+private fun PracticeProgressDialog(
+    summary: SessionSummary,
+    snapshot: ProgressSnapshot,
+    onDismiss: () -> Unit,
+    onFinishSession: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Session Progress") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Answered: ${summary.totalAnswered}",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                    text = "Correct: ${summary.correctCount} (${summary.accuracyPercent}%)",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                if (summary.isPerfect) {
+                    Text(
+                        text = "Perfect session so far!",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    text = "Daily Goal: ${snapshot.dailyProgress} / ${snapshot.dailyGoal}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "Current Streak: ${snapshot.currentStreak} ${if (snapshot.currentStreak == 1) "day" else "days"}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onFinishSession) {
+                Text("Finish Session")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Continue")
+            }
+        }
+    )
 }
 
 @Composable

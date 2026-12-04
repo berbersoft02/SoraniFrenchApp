@@ -18,14 +18,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.berbersoft.soranfrenchapp.R
+import com.berbersoft.soranfrenchapp.data.DailyGoalManager
 import com.berbersoft.soranfrenchapp.data.DummyData
+import com.berbersoft.soranfrenchapp.data.LearningProgressEngine
 import com.berbersoft.soranfrenchapp.data.Lesson
+import com.berbersoft.soranfrenchapp.data.ProgressSnapshot
+import com.berbersoft.soranfrenchapp.data.UserPreferences
 import com.berbersoft.soranfrenchapp.navigation.Screen
 import com.berbersoft.soranfrenchapp.ui.theme.BlueFrance
 import com.berbersoft.soranfrenchapp.ui.theme.DesignSystem
@@ -36,7 +41,10 @@ import com.berbersoft.soranfrenchapp.ui.theme.YellowKurdish
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(navController: NavController) {
+    val context = LocalContext.current
     val lessons = remember { DummyData.recentLessons }
+    val userName = remember { UserPreferences(context).getUserName() }
+    val progressSnapshot = remember { DailyGoalManager.getSnapshot() }
 
     Scaffold(
         // Removed bottomBar as per user request
@@ -53,7 +61,12 @@ fun HomeScreen(navController: NavController) {
             }
             // Greeting message below app name
             item {
-                GreetingMessage()
+                GreetingMessage(userName = userName)
+            }
+
+            // Daily goal and streak summary card
+            item {
+                DailyProgressCard(snapshot = progressSnapshot)
             }
 
             // Running courses section with full width cards
@@ -70,15 +83,14 @@ fun HomeScreen(navController: NavController) {
 }
 
 @Composable
-fun GreetingMessage() {
+fun GreetingMessage(userName: String? = null) {
     val currentHour = remember {
         java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     }
-    val greeting = if (currentHour < 12) "Good morning" else "Good afternoon"
-    val userName = "User" // Placeholder, replace with actual user name if available
+    val greetingText = LearningProgressEngine.formatGreeting(currentHour, userName)
 
     Text(
-        text = "$greeting, $userName",
+        text = greetingText,
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
         modifier = Modifier
             .fillMaxWidth()
@@ -86,6 +98,76 @@ fun GreetingMessage() {
         textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
     )
+}
+
+@Composable
+fun DailyProgressCard(snapshot: ProgressSnapshot) {
+    val progressRatio = DailyGoalManager.calculateProgressPercentage(
+        progress = snapshot.dailyProgress,
+        goal = snapshot.dailyGoal
+    )
+    val goalReached = snapshot.dailyGoal > 0 && snapshot.dailyProgress >= snapshot.dailyGoal
+    val streakLabel = if (snapshot.currentStreak == 1) "1 day streak" else "${snapshot.currentStreak} days streak"
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = DesignSystem.Spacing.md),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (goalReached) "Daily Goal Reached!" else "Daily Goal",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = "Current streak",
+                        tint = if (snapshot.currentStreak > 0) RedFrance else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = streakLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (snapshot.currentStreak > 0) RedFrance else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { progressRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = BlueFrance,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            Text(
+                text = "${snapshot.dailyProgress} / ${snapshot.dailyGoal} exercises today",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
@@ -126,7 +208,7 @@ fun RunningCoursesSectionFullWidth(lessons: List<com.berbersoft.soranfrenchapp.d
             Text(
                 text = "See all",
                 style = MaterialTheme.typography.bodyMedium.copy(color = com.berbersoft.soranfrenchapp.ui.theme.RedFrance),
-                modifier = Modifier.clickable { /* TODO: Navigate to all courses */ }
+                modifier = Modifier.clickable { navController.navigate(Screen.Lessons.route) }
             )
         }
         

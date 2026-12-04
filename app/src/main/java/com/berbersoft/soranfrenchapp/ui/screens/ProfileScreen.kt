@@ -3,7 +3,9 @@ package com.berbersoft.soranfrenchapp.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -22,6 +24,7 @@ import com.berbersoft.soranfrenchapp.ui.theme.BlueFrance
 import com.berbersoft.soranfrenchapp.ui.theme.RedFrance
 import com.berbersoft.soranfrenchapp.data.UserPreferences
 import com.berbersoft.soranfrenchapp.data.DailyGoalManager
+import com.berbersoft.soranfrenchapp.data.LearningProgressEngine
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
@@ -30,9 +33,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 fun ProfileScreen(navController: NavController) {
     val context = LocalContext.current
     val userPreferences = remember { UserPreferences(context) }
+    var userName by remember { mutableStateOf(userPreferences.getUserName()) }
+    var progressSnapshot by remember { mutableStateOf(DailyGoalManager.getSnapshot()) }
+    val achievements = remember(progressSnapshot) {
+        LearningProgressEngine.evaluateAchievements(progressSnapshot)
+    }
+    val overallAccuracy = remember(progressSnapshot) {
+        LearningProgressEngine.calculateOverallAccuracyPercent(progressSnapshot)
+    }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showEditGoalDialog by remember { mutableStateOf(false) }
-    
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -52,6 +63,7 @@ fun ProfileScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
             // Profile Section
@@ -67,9 +79,9 @@ fun ProfileScreen(navController: NavController) {
                         text = "Profile",
                         style = MaterialTheme.typography.titleLarge
                     )
-                    
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
                     // Name Setting
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -81,7 +93,7 @@ fun ProfileScreen(navController: NavController) {
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = userPreferences.getUserName() ?: "Not set",
+                                text = userName ?: "Not set",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -89,9 +101,9 @@ fun ProfileScreen(navController: NavController) {
                             Icon(Icons.Default.Edit, "Edit name")
                         }
                     }
-                    
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
                     // Daily Goal Setting
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -103,7 +115,7 @@ fun ProfileScreen(navController: NavController) {
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "${DailyGoalManager.getDailyGoal()} words",
+                                text = "${progressSnapshot.dailyGoal} exercises",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -113,9 +125,9 @@ fun ProfileScreen(navController: NavController) {
                     }
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
+
             // Statistics Card
             Card(
                 modifier = Modifier.fillMaxWidth()
@@ -129,42 +141,93 @@ fun ProfileScreen(navController: NavController) {
                         text = "Statistics",
                         style = MaterialTheme.typography.titleLarge
                     )
-                    
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
+                    val currentStreakText = "${progressSnapshot.currentStreak} ${if (progressSnapshot.currentStreak == 1) "day" else "days"}"
+                    val longestStreakText = "${progressSnapshot.longestStreak} ${if (progressSnapshot.longestStreak == 1) "day" else "days"}"
+
                     StatisticItem(
                         icon = Icons.Default.LocalFireDepartment,
                         label = "Current Streak",
-                        value = "0 days" // Streak functionality not implemented yet
+                        value = currentStreakText
                     )
-                    
+
+                    StatisticItem(
+                        icon = Icons.Default.EmojiEvents,
+                        label = "Longest Streak",
+                        value = longestStreakText
+                    )
+
                     StatisticItem(
                         icon = Icons.Default.Star,
                         label = "Today's Progress",
-                        value = "${DailyGoalManager.getProgress()} words"
+                        value = "${progressSnapshot.dailyProgress} / ${progressSnapshot.dailyGoal}"
                     )
+
+                    StatisticItem(
+                        icon = Icons.Default.CheckCircle,
+                        label = "Exercises Completed",
+                        value = "${progressSnapshot.totalExercisesCompleted}"
+                    )
+
+                    StatisticItem(
+                        icon = Icons.Default.Analytics,
+                        label = "Overall Accuracy",
+                        value = "$overallAccuracy%"
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Achievements Card
+            Card(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.achievements),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+
+                    achievements.forEach { achievement ->
+                        AchievementItem(
+                            title = achievement.title,
+                            description = achievement.description,
+                            achieved = achievement.unlocked
+                        )
+                    }
                 }
             }
         }
     }
-    
+
     if (showEditNameDialog) {
         EditNameDialog(
-            currentName = userPreferences.getUserName() ?: "",
+            currentName = userName ?: "",
             onDismiss = { showEditNameDialog = false },
             onNameChanged = { newName ->
-                userPreferences.setUserName(newName)
+                val trimmed = newName.trim()
+                userPreferences.setUserName(trimmed)
+                userName = trimmed
                 showEditNameDialog = false
             }
         )
     }
-    
+
     if (showEditGoalDialog) {
         EditGoalDialog(
-            currentGoal = DailyGoalManager.getDailyGoal(),
+            currentGoal = progressSnapshot.dailyGoal,
             onDismiss = { showEditGoalDialog = false },
             onGoalChanged = { newGoal ->
                 DailyGoalManager.setDailyGoal(newGoal)
+                progressSnapshot = DailyGoalManager.getSnapshot()
                 showEditGoalDialog = false
             }
         )

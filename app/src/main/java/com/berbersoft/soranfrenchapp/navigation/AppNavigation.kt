@@ -24,6 +24,10 @@ fun AppNavigation(
         composable(Screen.Home.route) {
             HomeScreen(navController)
         }
+
+        composable(Screen.Lessons.route) {
+            LessonsScreen(navController)
+        }
         
         composable(Screen.Dictionary.route) {
             DictionaryScreen(

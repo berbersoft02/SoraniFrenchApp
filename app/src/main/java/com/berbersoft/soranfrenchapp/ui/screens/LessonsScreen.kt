@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -24,30 +26,47 @@ import com.berbersoft.soranfrenchapp.ui.components.LessonCard
 @Composable
 fun LessonsScreen(navController: NavController) {
     var selectedDifficulty by remember { mutableStateOf<LessonDifficulty?>(null) }
-    
-    val filteredLessons = remember(selectedDifficulty) {
-        if (selectedDifficulty == null) {
-            DummyData.recentLessons
-        } else {
-            DummyData.recentLessons.filter { it.difficulty == selectedDifficulty }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var filtersVisible by remember { mutableStateOf(true) }
+
+    val filteredLessons = remember(selectedDifficulty, searchQuery) {
+        val trimmed = searchQuery.trim()
+        DummyData.recentLessons.filter { lesson ->
+            val matchesDifficulty = selectedDifficulty == null || lesson.difficulty == selectedDifficulty
+            val matchesSearch = trimmed.isEmpty() ||
+                lesson.title.contains(trimmed, ignoreCase = true) ||
+                lesson.description.contains(trimmed, ignoreCase = true)
+            matchesDifficulty && matchesSearch
         }
     }
-    
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { 
-                    Text(text = stringResource(R.string.lessons)) 
+                title = {
+                    Text(text = stringResource(R.string.lessons))
+                },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
                 },
                 actions = {
-                    IconButton(onClick = { /* Open search */ }) {
+                    IconButton(onClick = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    }) {
                         Icon(
-                            imageVector = Icons.Default.Search,
+                            imageVector = if (searchVisible) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = "Search lessons"
                         )
                     }
-                    
-                    IconButton(onClick = { /* Show filter dialog */ }) {
+
+                    IconButton(onClick = { filtersVisible = !filtersVisible }) {
                         Icon(
                             imageVector = Icons.Default.FilterList,
                             contentDescription = "Filter lessons"
@@ -67,36 +86,58 @@ fun LessonsScreen(navController: NavController) {
                 .padding(paddingValues)
                 .padding(16.dp)
         ) {
-            // Difficulty filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedDifficulty == null,
-                    onClick = { selectedDifficulty = null },
-                    label = { Text("All") }
+            if (searchVisible) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    placeholder = { Text("Search lessons...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true
                 )
-                
-                FilterChip(
-                    selected = selectedDifficulty == LessonDifficulty.BEGINNER,
-                    onClick = { selectedDifficulty = LessonDifficulty.BEGINNER },
-                    label = { Text("Beginner") }
-                )
-                
-                FilterChip(
-                    selected = selectedDifficulty == LessonDifficulty.INTERMEDIATE,
-                    onClick = { selectedDifficulty = LessonDifficulty.INTERMEDIATE },
-                    label = { Text("Intermediate") }
-                )
-                
-                FilterChip(
-                    selected = selectedDifficulty == LessonDifficulty.ADVANCED,
-                    onClick = { selectedDifficulty = LessonDifficulty.ADVANCED },
-                    label = { Text("Advanced") }
-                )
+            }
+
+            if (filtersVisible) {
+                // Difficulty filter chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedDifficulty == null,
+                        onClick = { selectedDifficulty = null },
+                        label = { Text("All") }
+                    )
+
+                    FilterChip(
+                        selected = selectedDifficulty == LessonDifficulty.BEGINNER,
+                        onClick = { selectedDifficulty = LessonDifficulty.BEGINNER },
+                        label = { Text("Beginner") }
+                    )
+
+                    FilterChip(
+                        selected = selectedDifficulty == LessonDifficulty.INTERMEDIATE,
+                        onClick = { selectedDifficulty = LessonDifficulty.INTERMEDIATE },
+                        label = { Text("Intermediate") }
+                    )
+
+                    FilterChip(
+                        selected = selectedDifficulty == LessonDifficulty.ADVANCED,
+                        onClick = { selectedDifficulty = LessonDifficulty.ADVANCED },
+                        label = { Text("Advanced") }
+                    )
+                }
             }
             
             Text(

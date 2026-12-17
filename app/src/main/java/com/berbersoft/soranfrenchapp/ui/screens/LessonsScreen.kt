@@ -19,6 +19,8 @@ import androidx.navigation.NavController
 import com.berbersoft.soranfrenchapp.R
 import com.berbersoft.soranfrenchapp.data.DummyData
 import com.berbersoft.soranfrenchapp.data.LessonDifficulty
+import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import com.berbersoft.soranfrenchapp.navigation.Screen
 import com.berbersoft.soranfrenchapp.ui.components.LessonCard
 
@@ -29,16 +31,22 @@ fun LessonsScreen(navController: NavController) {
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var filtersVisible by remember { mutableStateOf(true) }
+    val masteredIds by LessonProgressManager.masteredIds.collectAsState()
 
-    val filteredLessons = remember(selectedDifficulty, searchQuery) {
+    val filteredLessons = remember(selectedDifficulty, searchQuery, masteredIds) {
         val trimmed = searchQuery.trim()
-        DummyData.recentLessons.filter { lesson ->
-            val matchesDifficulty = selectedDifficulty == null || lesson.difficulty == selectedDifficulty
-            val matchesSearch = trimmed.isEmpty() ||
-                lesson.title.contains(trimmed, ignoreCase = true) ||
-                lesson.description.contains(trimmed, ignoreCase = true)
-            matchesDifficulty && matchesSearch
-        }
+        DummyData.recentLessons
+            .filter { lesson ->
+                val matchesDifficulty = selectedDifficulty == null || lesson.difficulty == selectedDifficulty
+                val matchesSearch = trimmed.isEmpty() ||
+                    lesson.title.contains(trimmed, ignoreCase = true) ||
+                    lesson.description.contains(trimmed, ignoreCase = true)
+                matchesDifficulty && matchesSearch
+            }
+            .map { lesson ->
+                val stats = LessonMasteryEngine.calculateLessonProgress(lesson.id, masteredIds)
+                lesson.copy(progress = stats.progressRatio)
+            }
     }
 
     Scaffold(

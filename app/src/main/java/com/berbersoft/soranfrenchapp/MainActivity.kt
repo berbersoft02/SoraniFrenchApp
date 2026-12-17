@@ -17,6 +17,7 @@ import com.berbersoft.soranfrenchapp.navigation.Screen
 import com.berbersoft.soranfrenchapp.ui.components.BottomNavigationBar
 import com.berbersoft.soranfrenchapp.ui.theme.SoranFrenchAppTheme
 import com.berbersoft.soranfrenchapp.data.DailyGoalManager
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import com.berbersoft.soranfrenchapp.data.TextToSpeechManager
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ttsManager = TextToSpeechManager.getInstance(applicationContext)
         DailyGoalManager.init(this)
+        LessonProgressManager.init(this)
         setContent {
             SoranFrenchAppTheme {
                 Surface(

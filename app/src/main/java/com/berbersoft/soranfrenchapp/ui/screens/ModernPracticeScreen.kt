@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.berbersoft.soranfrenchapp.data.DailyGoalManager
 import com.berbersoft.soranfrenchapp.data.DummyData
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import com.berbersoft.soranfrenchapp.data.VocabularyItem
 import com.berbersoft.soranfrenchapp.data.Exercise
 import com.berbersoft.soranfrenchapp.data.ExerciseEngine
@@ -228,6 +229,10 @@ fun ModernPracticeScreen(lessonId: String, navController: NavController) {
                                         if (isCorrect) {
                                             DailyGoalManager.incrementProgress()
                                         }
+                                        LessonProgressManager.recordAnswer(
+                                            wordId = currentExercise.vocabularyItem.id,
+                                            isCorrect = isCorrect
+                                        )
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()

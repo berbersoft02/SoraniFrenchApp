@@ -24,7 +24,10 @@ import com.berbersoft.soranfrenchapp.ui.theme.BlueFrance
 import com.berbersoft.soranfrenchapp.ui.theme.RedFrance
 import com.berbersoft.soranfrenchapp.data.UserPreferences
 import com.berbersoft.soranfrenchapp.data.DailyGoalManager
+import com.berbersoft.soranfrenchapp.data.DummyData
 import com.berbersoft.soranfrenchapp.data.LearningProgressEngine
+import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
@@ -34,7 +37,12 @@ fun ProfileScreen(navController: NavController) {
     val context = LocalContext.current
     val userPreferences = remember { UserPreferences(context) }
     var userName by remember { mutableStateOf(userPreferences.getUserName()) }
-    var progressSnapshot by remember { mutableStateOf(DailyGoalManager.getSnapshot()) }
+    val progressSnapshot by DailyGoalManager.snapshotFlow.collectAsState()
+    val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val allVocabulary = remember { DummyData.getAllVocabulary() }
+    val overallMasteryPercent = remember(masteredIds, allVocabulary) {
+        LessonMasteryEngine.calculateOverallMasteryPercent(masteredIds, allVocabulary)
+    }
     val achievements = remember(progressSnapshot) {
         LearningProgressEngine.evaluateAchievements(progressSnapshot)
     }
@@ -176,6 +184,12 @@ fun ProfileScreen(navController: NavController) {
                         label = "Overall Accuracy",
                         value = "$overallAccuracy%"
                     )
+
+                    StatisticItem(
+                        icon = Icons.Default.School,
+                        label = "Words Mastered",
+                        value = "${masteredIds.size} / ${allVocabulary.size} ($overallMasteryPercent%)"
+                    )
                 }
             }
 
@@ -227,7 +241,6 @@ fun ProfileScreen(navController: NavController) {
             onDismiss = { showEditGoalDialog = false },
             onGoalChanged = { newGoal ->
                 DailyGoalManager.setDailyGoal(newGoal)
-                progressSnapshot = DailyGoalManager.getSnapshot()
                 showEditGoalDialog = false
             }
         )

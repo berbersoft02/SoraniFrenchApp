@@ -29,6 +29,8 @@ import com.berbersoft.soranfrenchapp.data.DailyGoalManager
 import com.berbersoft.soranfrenchapp.data.DummyData
 import com.berbersoft.soranfrenchapp.data.LearningProgressEngine
 import com.berbersoft.soranfrenchapp.data.Lesson
+import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import com.berbersoft.soranfrenchapp.data.ProgressSnapshot
 import com.berbersoft.soranfrenchapp.data.UserPreferences
 import com.berbersoft.soranfrenchapp.navigation.Screen
@@ -42,9 +44,15 @@ import com.berbersoft.soranfrenchapp.ui.theme.YellowKurdish
 @Composable
 fun HomeScreen(navController: NavController) {
     val context = LocalContext.current
-    val lessons = remember { DummyData.recentLessons }
+    val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val lessons = remember(masteredIds) {
+        DummyData.recentLessons.map { lesson ->
+            val stats = LessonMasteryEngine.calculateLessonProgress(lesson.id, masteredIds)
+            lesson.copy(progress = stats.progressRatio)
+        }
+    }
     val userName = remember { UserPreferences(context).getUserName() }
-    val progressSnapshot = remember { DailyGoalManager.getSnapshot() }
+    val progressSnapshot by DailyGoalManager.snapshotFlow.collectAsState()
 
     Scaffold(
         // Removed bottomBar as per user request

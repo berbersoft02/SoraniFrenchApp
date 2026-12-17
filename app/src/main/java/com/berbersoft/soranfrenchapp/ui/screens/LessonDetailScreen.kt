@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -31,8 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -40,6 +45,12 @@ import com.berbersoft.soranfrenchapp.R
 import com.berbersoft.soranfrenchapp.data.DummyData
 import com.berbersoft.soranfrenchapp.data.Lesson
 import com.berbersoft.soranfrenchapp.data.LessonDifficulty
+import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
+import com.berbersoft.soranfrenchapp.data.LessonProgressManager
+import com.berbersoft.soranfrenchapp.data.LessonStudyGuide
+import com.berbersoft.soranfrenchapp.data.LessonStudyGuideProvider
+import com.berbersoft.soranfrenchapp.data.StudyGuideSectionType
+import com.berbersoft.soranfrenchapp.data.TextToSpeechManager
 import com.berbersoft.soranfrenchapp.data.VocabularyItem
 import com.berbersoft.soranfrenchapp.navigation.Screen
 import com.berbersoft.soranfrenchapp.ui.components.GradientButton
@@ -48,8 +59,19 @@ import com.berbersoft.soranfrenchapp.ui.theme.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LessonDetailScreen(lessonId: String, navController: NavController) {
-    val lesson = remember { DummyData.recentLessons.find { it.id == lessonId } ?: DummyData.recentLessons.first() }
-    val vocabularyItems = remember { DummyData.getVocabularyForLesson(lessonId) }
+    val context = LocalContext.current
+    val ttsManager = remember { TextToSpeechManager.getInstance(context) }
+    val baseLesson = remember(lessonId) {
+        DummyData.recentLessons.find { it.id == lessonId } ?: DummyData.recentLessons.first()
+    }
+    val vocabularyItems = remember(lessonId) { DummyData.getVocabularyForLesson(lessonId) }
+    val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val lessonStats = remember(lessonId, masteredIds, vocabularyItems) {
+        LessonMasteryEngine.calculateLessonProgress(lessonId, masteredIds, vocabularyItems)
+    }
+    val lesson = remember(baseLesson, lessonStats) {
+        baseLesson.copy(progress = lessonStats.progressRatio)
+    }
     
     var showVocabulary by remember { mutableStateOf(false) }
     
@@ -124,7 +146,7 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
                     Spacer(modifier = Modifier.height(4.dp))
                     
                     Text(
-                        text = "${(lesson.progress * 100).toInt()}% Complete",
+                        text = "${lessonStats.masteredCount}/${lessonStats.totalCount} words mastered (${(lesson.progress * 100).toInt()}%)",
                         style = MaterialTheme.typography.labelMedium,
                         color = BlueFrance
                     )
@@ -172,12 +194,20 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
             // Vocabulary list
             if (showVocabulary) {
                 items(vocabularyItems) { item ->
-                    VocabularyCard(vocabularyItem = item)
+                    VocabularyCard(
+                        vocabularyItem = item,
+                        isMastered = item.id in masteredIds,
+                        onSpeakFrench = { ttsManager.speakFrench(item.french) }
+                    )
                 }
             } else {
                 // Show just a few items as preview
                 itemsIndexed(vocabularyItems.take(3)) { index, item ->
-                    VocabularyCard(vocabularyItem = item)
+                    VocabularyCard(
+                        vocabularyItem = item,
+                        isMastered = item.id in masteredIds,
+                        onSpeakFrench = { ttsManager.speakFrench(item.french) }
+                    )
                     
                     if (index == 2 && vocabularyItems.size > 3) {
                         TextButton(
@@ -202,7 +232,7 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
                     subtitle = "Enhance your learning"
                 )
                 
-                var showComingSoonDialog by remember { mutableStateOf<String?>(null) }
+                var activeStudyGuideType by remember { mutableStateOf<StudyGuideSectionType?>(null) }
                 
                 Row(
                     modifier = Modifier
@@ -214,7 +244,7 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
                         title = "Grammar Notes",
                         icon = Icons.Default.Description,
                         backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        onClick = { showComingSoonDialog = "Grammar Notes" },
+                        onClick = { activeStudyGuideType = StudyGuideSectionType.GRAMMAR },
                         modifier = Modifier.weight(1f)
                     )
                     
@@ -222,16 +252,18 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
                         title = "Pronunciation Guide",
                         icon = Icons.Default.RecordVoiceOver,
                         backgroundColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        onClick = { showComingSoonDialog = "Pronunciation Guide" },
+                        onClick = { activeStudyGuideType = StudyGuideSectionType.PRONUNCIATION },
                         modifier = Modifier.weight(1f)
                     )
                 }
                 
-                // Show dialog if showComingSoonDialog is not null
-                showComingSoonDialog?.let { feature ->
-                    ComingSoonDialog(
-                        onDismiss = { showComingSoonDialog = null },
-                        feature = feature
+                activeStudyGuideType?.let { guideType ->
+                    val guide = remember(lessonId, guideType) {
+                        LessonStudyGuideProvider.getGuide(lessonId, guideType)
+                    }
+                    StudyGuideDialog(
+                        guide = guide,
+                        onDismiss = { activeStudyGuideType = null }
                     )
                 }
             }
@@ -378,7 +410,11 @@ private fun SectionHeader(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VocabularyCard(vocabularyItem: VocabularyItem) {
+fun VocabularyCard(
+    vocabularyItem: VocabularyItem,
+    isMastered: Boolean = false,
+    onSpeakFrench: () -> Unit = {}
+) {
     var expanded by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
     
@@ -401,17 +437,30 @@ fun VocabularyCard(vocabularyItem: VocabularyItem) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // French word
-                Text(
-                    text = vocabularyItem.french,
-                    style = LanguageTypography.frenchVocabulary,
-                    color = BlueFrance
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = vocabularyItem.french,
+                        style = LanguageTypography.frenchVocabulary,
+                        color = BlueFrance
+                    )
+                    if (isMastered) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Mastered",
+                            tint = GreenKurdishLight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 
                 // Favorite and pronunciation buttons
                 Row {
                     IconButton(
-                        onClick = { /* Play pronunciation */ },
+                        onClick = onSpeakFrench,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -564,21 +613,66 @@ fun ResourceCard(
 }
 
 @Composable
-private fun ComingSoonDialog(
-    onDismiss: () -> Unit,
-    feature: String
+private fun StudyGuideDialog(
+    guide: LessonStudyGuide,
+    onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Coming Soon!")
+            Text(
+                text = guide.title,
+                style = MaterialTheme.typography.titleLarge
+            )
         },
         text = {
-            Text("$feature feature will be available in a future update. Stay tuned!")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = guide.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                guide.tips.forEach { tip ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        shape = DesignSystem.Shapes.cardShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = tip.heading,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BlueFrance
+                            )
+                            Text(
+                                text = tip.explanation,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = tip.example,
+                                style = LanguageTypography.example,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("OK")
+                Text("Close")
             }
         }
     )

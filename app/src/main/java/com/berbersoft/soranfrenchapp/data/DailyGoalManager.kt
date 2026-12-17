@@ -2,6 +2,9 @@ package com.berbersoft.soranfrenchapp.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.LocalDate
 
 object DailyGoalManager {
@@ -19,10 +22,16 @@ object DailyGoalManager {
     private const val DEFAULT_DAILY_GOAL = ProgressSnapshot.DEFAULT_DAILY_GOAL
 
     private lateinit var prefs: SharedPreferences
+    private val _snapshotFlow = MutableStateFlow(ProgressSnapshot())
+    val snapshotFlow: StateFlow<ProgressSnapshot> = _snapshotFlow.asStateFlow()
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         checkAndResetProgress()
+        _snapshotFlow.value = LearningProgressEngine.normalizeForDay(
+            readRawSnapshot(),
+            LocalDate.now().toEpochDay()
+        )
     }
 
     fun incrementProgress() {
@@ -49,6 +58,10 @@ object DailyGoalManager {
             .putBoolean(KEY_COMPLETED_SESSION, updated.hasCompletedSession)
             .putBoolean(KEY_PERFECT_SESSION, updated.hasPerfectSession)
             .apply()
+        _snapshotFlow.value = LearningProgressEngine.normalizeForDay(
+            readRawSnapshot(),
+            LocalDate.now().toEpochDay()
+        )
     }
 
     fun getProgress(): Int {
@@ -66,6 +79,10 @@ object DailyGoalManager {
         if (!::prefs.isInitialized) return
         val safeGoal = if (goal > 0) goal else DEFAULT_DAILY_GOAL
         prefs.edit().putInt(KEY_DAILY_GOAL, safeGoal).apply()
+        _snapshotFlow.value = LearningProgressEngine.normalizeForDay(
+            readRawSnapshot(),
+            LocalDate.now().toEpochDay()
+        )
     }
 
     fun getCurrentStreak(): Int = getSnapshot().currentStreak
@@ -131,5 +148,6 @@ object DailyGoalManager {
             .putBoolean(KEY_COMPLETED_SESSION, snapshot.hasCompletedSession)
             .putBoolean(KEY_PERFECT_SESSION, snapshot.hasPerfectSession)
             .apply()
+        _snapshotFlow.value = snapshot
     }
 }

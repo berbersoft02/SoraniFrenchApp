@@ -178,4 +178,78 @@ class ExerciseEngineTest {
         assertEquals(1.0f, ExerciseEngine.calculateAccuracy(10, 10), 0.001f)
         assertEquals(1.0f, ExerciseEngine.calculateAccuracy(12, 10), 0.001f)
     }
+
+    @Test
+    fun testExtractAcceptableTranslations_handlesSlashVariantsAndTransliteration() {
+        val variants = ExerciseEngine.extractAcceptableTranslations("سڵاو / ڕۆژباش (sa-law / rozh-bash)")
+        assertTrue(variants.contains("سڵاو / ڕۆژباش (sa-law / rozh-bash)"))
+        assertTrue(variants.contains("سڵاو / ڕۆژباش"))
+        assertTrue(variants.contains("سڵاو"))
+        assertTrue(variants.contains("ڕۆژباش"))
+        assertTrue(variants.contains("sa-law"))
+        assertTrue(variants.contains("rozh-bash"))
+
+        assertTrue(ExerciseEngine.extractAcceptableTranslations("   ").isEmpty())
+    }
+
+    @Test
+    fun testCheckAnswer_translationAcceptsVariantsAndDiacriticNormalizedFrench() {
+        val greetingItem = VocabularyItem(
+            id = "v1",
+            french = "Très bien",
+            english = "Very good / Fine",
+            kurdish = "زۆر باشە (zor basha)",
+            pronunciation = "treh byahn",
+            lessonId = "1"
+        )
+        val exercise = Exercise(
+            id = "ex_trans",
+            type = ExerciseType.TRANSLATION,
+            vocabularyItem = greetingItem
+        )
+
+        assertTrue(ExerciseEngine.checkAnswer(exercise, "زۆر باشە"))
+        assertTrue(ExerciseEngine.checkAnswer(exercise, "zor basha"))
+        assertTrue(ExerciseEngine.checkAnswer(exercise, "Very good"))
+        assertTrue(ExerciseEngine.checkAnswer(exercise, "fine"))
+        assertTrue("Unaccented French should match", ExerciseEngine.checkAnswer(exercise, "tres bien"))
+        assertTrue("Extra whitespace should be normalized", ExerciseEngine.checkAnswer(exercise, "  zor   basha "))
+        assertFalse(ExerciseEngine.checkAnswer(exercise, "au revoir"))
+    }
+
+    @Test
+    fun testSelectNextVocabularyItem_prioritizesUnmasteredAndAvoidsRepeats() {
+        val mastered = setOf("v1", "v2", "v3")
+        val unmasteredIds = setOf("v4", "v5")
+
+        repeat(20) {
+            val selected = ExerciseEngine.selectNextVocabularyItem(
+                vocabularyItems = sampleVocab,
+                recentItemIds = listOf("v4"),
+                masteredIds = mastered
+            )
+            assertEquals("Only unmastered non-recent item v5 should be chosen", "v5", selected.id)
+        }
+
+        // When all unmastered items are in recent list, still avoids immediate repeat
+        val allMastered = sampleVocab.map { it.id }.toSet()
+        repeat(20) {
+            val selected = ExerciseEngine.selectNextVocabularyItem(
+                vocabularyItems = sampleVocab,
+                recentItemIds = listOf("v1", "v2", "v3", "v4", "v5"),
+                masteredIds = allMastered
+            )
+            assertNotEquals("Should not immediately repeat the last item v5", "v5", selected.id)
+            assertTrue(selected.id in unmasteredIds || selected.id in allMastered)
+        }
+
+        // Single-item pool returns the single item safely
+        val single = listOf(sampleVocab.first())
+        assertEquals(single.first(), ExerciseEngine.selectNextVocabularyItem(single, recentItemIds = listOf("v1")))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun testSelectNextVocabularyItem_throwsOnEmptyList() {
+        ExerciseEngine.selectNextVocabularyItem(emptyList())
+    }
 }

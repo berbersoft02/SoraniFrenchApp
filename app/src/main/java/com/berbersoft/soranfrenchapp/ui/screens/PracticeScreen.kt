@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,20 +47,33 @@ fun PracticeScreen(
     navController: NavController,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val ttsManager = remember { TextToSpeechManager.getInstance(context) }
     var currentExercise by remember { mutableStateOf<Exercise?>(null) }
     var exerciseResults by remember { mutableStateOf<List<ExerciseResult>>(emptyList()) }
+    var recentItemIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedAnswer by remember { mutableStateOf<String?>(null) }
     var showExplanation by remember { mutableStateOf(false) }
     var isAnswerCorrect by remember { mutableStateOf(false) }
     var showProgressDialog by remember { mutableStateOf(false) }
-    var progressSnapshot by remember { mutableStateOf(DailyGoalManager.getSnapshot()) }
+    val progressSnapshot by DailyGoalManager.snapshotFlow.collectAsState()
+    val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val lessonStats = remember(lessonId, masteredIds) {
+        LessonMasteryEngine.calculateLessonProgress(lessonId, masteredIds)
+    }
 
     val sessionSummary = remember(exerciseResults) {
         LearningProgressEngine.calculateSessionStats(exerciseResults)
     }
 
     LaunchedEffect(lessonId) {
-        currentExercise = generateExercise(lessonId)
+        val initialExercise = generateExercise(
+            lessonId = lessonId,
+            recentItemIds = emptyList(),
+            masteredIds = masteredIds
+        )
+        currentExercise = initialExercise
+        recentItemIds = listOf(initialExercise.vocabularyItem.id)
     }
 
     Column(
@@ -116,7 +130,7 @@ fun PracticeScreen(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Daily: ${progressSnapshot.dailyProgress}/${progressSnapshot.dailyGoal}",
+                text = "Daily: ${progressSnapshot.dailyProgress}/${progressSnapshot.dailyGoal} • Mastered: ${lessonStats.masteredCount}/${lessonStats.totalCount}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -137,21 +151,24 @@ fun PracticeScreen(
                         selectedAnswer = selectedAnswer,
                         onAnswerSelected = { answer -> selectedAnswer = answer },
                         showExplanation = showExplanation,
-                        isCorrect = isAnswerCorrect
+                        isCorrect = isAnswerCorrect,
+                        onSpeakFrench = { ttsManager.speakFrench(exercise.vocabularyItem.french) }
                     )
                     ExerciseType.TRANSLATION -> TranslationExercise(
                         exercise = exercise,
                         answer = selectedAnswer ?: "",
                         onAnswerChange = { answer -> selectedAnswer = answer },
                         showExplanation = showExplanation,
-                        isCorrect = isAnswerCorrect
+                        isCorrect = isAnswerCorrect,
+                        onSpeakFrench = { ttsManager.speakFrench(exercise.vocabularyItem.french) }
                     )
                     ExerciseType.MATCHING -> MatchingExercise(
                         exercise = exercise,
                         selectedAnswer = selectedAnswer,
                         onAnswerSelected = { answer -> selectedAnswer = answer },
                         showExplanation = showExplanation,
-                        isCorrect = isAnswerCorrect
+                        isCorrect = isAnswerCorrect,
+                        onSpeakFrench = { ttsManager.speakFrench(exercise.vocabularyItem.french) }
                     )
                 }
 
@@ -179,12 +196,21 @@ fun PracticeScreen(
                                 userAnswer = selectedAnswer
                             )
 
-                            // Update daily goal & streak
+                            // Update daily goal, streak, and lesson mastery
                             DailyGoalManager.recordAnswer(isAnswerCorrect)
-                            progressSnapshot = DailyGoalManager.getSnapshot()
+                            LessonProgressManager.recordAnswer(
+                                wordId = exercise.vocabularyItem.id,
+                                isCorrect = isAnswerCorrect
+                            )
                         } else {
                             // Next exercise
-                            currentExercise = generateExercise(lessonId)
+                            val nextExercise = generateExercise(
+                                lessonId = lessonId,
+                                recentItemIds = recentItemIds,
+                                masteredIds = LessonProgressManager.masteredIds.value
+                            )
+                            currentExercise = nextExercise
+                            recentItemIds = (recentItemIds + nextExercise.vocabularyItem.id).takeLast(5)
                             selectedAnswer = null
                             showExplanation = false
                         }
@@ -269,26 +295,53 @@ private fun PracticeProgressDialog(
 }
 
 @Composable
+private fun ExercisePromptHeader(
+    title: String,
+    frenchWord: String,
+    onSpeakFrench: () -> Unit
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = frenchWord,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
+        FilledTonalIconButton(onClick = onSpeakFrench) {
+            Icon(
+                imageVector = Icons.Default.VolumeUp,
+                contentDescription = "Listen to French pronunciation"
+            )
+        }
+    }
+}
+
+@Composable
 fun MultipleChoiceExercise(
     exercise: Exercise,
     selectedAnswer: String?,
     onAnswerSelected: (String) -> Unit,
     showExplanation: Boolean,
-    isCorrect: Boolean
+    isCorrect: Boolean,
+    onSpeakFrench: () -> Unit = {}
 ) {
     Column {
-        Text(
-            text = "Choose the correct translation:",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        Text(
-            text = exercise.vocabularyItem.french,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
+        ExercisePromptHeader(
+            title = "Choose the correct translation:",
+            frenchWord = exercise.vocabularyItem.french,
+            onSpeakFrench = onSpeakFrench
         )
         
         Spacer(modifier = Modifier.height(24.dp))
@@ -349,20 +402,14 @@ fun TranslationExercise(
     answer: String,
     onAnswerChange: (String) -> Unit,
     showExplanation: Boolean,
-    isCorrect: Boolean
+    isCorrect: Boolean,
+    onSpeakFrench: () -> Unit = {}
 ) {
     Column {
-        Text(
-            text = "Translate to Kurdish:",
-            style = MaterialTheme.typography.titleMedium
-        )
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        Text(
-            text = exercise.vocabularyItem.french,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
+        ExercisePromptHeader(
+            title = "Translate to Kurdish:",
+            frenchWord = exercise.vocabularyItem.french,
+            onSpeakFrench = onSpeakFrench
         )
         
         Spacer(modifier = Modifier.height(24.dp))
@@ -372,6 +419,7 @@ fun TranslationExercise(
             onValueChange = { if (!showExplanation) onAnswerChange(it) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Your translation") },
+            supportingText = { Text("Accepts Sorani script, transliteration, or English") },
             enabled = !showExplanation,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = when {
@@ -395,20 +443,14 @@ fun MatchingExercise(
     selectedAnswer: String?,
     onAnswerSelected: (String) -> Unit,
     showExplanation: Boolean,
-    isCorrect: Boolean
+    isCorrect: Boolean,
+    onSpeakFrench: () -> Unit = {}
 ) {
     Column {
-        Text(
-            text = "Match the correct translation:",
-            style = MaterialTheme.typography.titleMedium
-        )
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        Text(
-            text = exercise.vocabularyItem.french,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
+        ExercisePromptHeader(
+            title = "Match the correct translation:",
+            frenchWord = exercise.vocabularyItem.french,
+            onSpeakFrench = onSpeakFrench
         )
         
         Spacer(modifier = Modifier.height(24.dp))
@@ -520,10 +562,18 @@ fun AnswerExplanation(vocabularyItem: VocabularyItem) {
     }
 }
 
-private fun generateExercise(lessonId: String): Exercise {
+private fun generateExercise(
+    lessonId: String,
+    recentItemIds: List<String> = emptyList(),
+    masteredIds: Set<String> = emptySet()
+): Exercise {
     val vocabularyItems = DummyData.getVocabularyForLesson(lessonId)
     val pool = if (vocabularyItems.isNotEmpty()) vocabularyItems else DummyData.getAllVocabulary()
-    return ExerciseEngine.generateExercise(pool)
+    return ExerciseEngine.generateExercise(
+        vocabularyItems = pool,
+        recentItemIds = recentItemIds,
+        masteredIds = masteredIds
+    )
 }
 
 private fun checkAnswer(exercise: Exercise, answer: String?): Boolean {

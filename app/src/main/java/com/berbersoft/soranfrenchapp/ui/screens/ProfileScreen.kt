@@ -28,6 +28,7 @@ import com.berbersoft.soranfrenchapp.data.DummyData
 import com.berbersoft.soranfrenchapp.data.LearningProgressEngine
 import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
 import com.berbersoft.soranfrenchapp.data.LessonProgressManager
+import com.berbersoft.soranfrenchapp.data.SavedWordsManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
@@ -39,6 +40,7 @@ fun ProfileScreen(navController: NavController) {
     var userName by remember { mutableStateOf(userPreferences.getUserName()) }
     val progressSnapshot by DailyGoalManager.snapshotFlow.collectAsState()
     val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val savedIds by SavedWordsManager.savedIds.collectAsState()
     val allVocabulary = remember { DummyData.getAllVocabulary() }
     val overallMasteryPercent = remember(masteredIds, allVocabulary) {
         LessonMasteryEngine.calculateOverallMasteryPercent(masteredIds, allVocabulary)
@@ -218,6 +220,19 @@ fun ProfileScreen(navController: NavController) {
                         )
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Saved Words entry point
+            Card(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ProfileOption(
+                    icon = Icons.Default.Bookmark,
+                    title = "Saved Words (${savedIds.size})",
+                    onClick = { navController.navigate(Screen.SavedWords.route) }
+                )
             }
         }
     }

@@ -18,6 +18,7 @@ import com.berbersoft.soranfrenchapp.ui.components.BottomNavigationBar
 import com.berbersoft.soranfrenchapp.ui.theme.SoranFrenchAppTheme
 import com.berbersoft.soranfrenchapp.data.DailyGoalManager
 import com.berbersoft.soranfrenchapp.data.LessonProgressManager
+import com.berbersoft.soranfrenchapp.data.SavedWordsManager
 import com.berbersoft.soranfrenchapp.data.TextToSpeechManager
 
 class MainActivity : ComponentActivity() {
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
         ttsManager = TextToSpeechManager.getInstance(applicationContext)
         DailyGoalManager.init(this)
         LessonProgressManager.init(this)
+        SavedWordsManager.init(this)
         setContent {
             SoranFrenchAppTheme {
                 Surface(

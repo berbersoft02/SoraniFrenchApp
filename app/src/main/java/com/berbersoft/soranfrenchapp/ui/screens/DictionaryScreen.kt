@@ -35,9 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavController
 import com.berbersoft.soranfrenchapp.R
+import com.berbersoft.soranfrenchapp.data.DictionaryEngine
 import com.berbersoft.soranfrenchapp.data.DummyData
+import com.berbersoft.soranfrenchapp.data.SavedWordsManager
 import com.berbersoft.soranfrenchapp.data.VocabularyItem
 import com.berbersoft.soranfrenchapp.data.TextToSpeechManager
+import com.berbersoft.soranfrenchapp.navigation.Screen
 import com.berbersoft.soranfrenchapp.ui.theme.BlueFrance
 import com.berbersoft.soranfrenchapp.ui.theme.DesignSystem
 import com.berbersoft.soranfrenchapp.ui.theme.LanguageTypography
@@ -54,54 +57,17 @@ fun DictionaryScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     
-    val allVocabulary = remember { DummyData.getAllVocabulary() }
-    val allPhrases = remember { DummyData.getAllPhrases() }
-    
-    // Combine vocabulary and phrases into a single list for dictionary display
-    val combinedList = remember(allVocabulary, allPhrases) {
-        val vocabAsWords = allVocabulary.map { vocab ->
-            VocabularyItem(
-                id = vocab.id,
-                french = vocab.french,
-                english = vocab.english,
-                kurdish = vocab.kurdish,
-                pronunciation = vocab.pronunciation,
-                example = vocab.example,
-                lessonId = vocab.lessonId
-            )
-        }
-        val phrasesAsWords = allPhrases.map { phrase ->
-            VocabularyItem(
-                id = phrase.id,
-                french = phrase.french,
-                english = phrase.english,
-                kurdish = phrase.kurdish,
-                pronunciation = phrase.pronunciation,
-                example = "",
-                lessonId = "phrases"
-            )
-        }
-        vocabAsWords + phrasesAsWords
-    }
-    
-    // Filter by lesson and search query
-    val filteredResults = remember(searchQuery, selectedLessonId) {
-        val baseList = if (selectedLessonId != null) {
-            combinedList.filter { it.lessonId == selectedLessonId }
-        } else if (searchQuery.isBlank()) {
-            combinedList
-        } else {
-            combinedList.filter {
-                it.french.contains(searchQuery, ignoreCase = true) ||
-                it.english.contains(searchQuery, ignoreCase = true) ||
-                it.kurdish.contains(searchQuery, ignoreCase = true)
-            }
-        }
+    val savedIds by SavedWordsManager.savedIds.collectAsState()
+    val combinedList = remember { DictionaryEngine.buildDictionaryCatalog() }
 
-        // Group by lesson
-        baseList.groupBy { item ->
-            DummyData.recentLessons.find { it.id == item.lessonId }?.title ?: if (item.lessonId == "phrases") "Common Phrases" else "Other"
-        }
+    // Filter by lesson and search query using DictionaryEngine
+    val filteredResults = remember(searchQuery, selectedLessonId, combinedList) {
+        val filtered = DictionaryEngine.filterAndSearch(
+            items = combinedList,
+            query = searchQuery,
+            lessonId = selectedLessonId
+        )
+        DictionaryEngine.groupByCategory(filtered)
     }
     
     Scaffold(
@@ -113,14 +79,39 @@ fun DictionaryScreen(
                         .padding(horizontal = DesignSystem.Spacing.md, vertical = DesignSystem.Spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(DesignSystem.Spacing.sm)
                 ) {
+                    item {
+                        AssistChip(
+                            onClick = { navController.navigate(Screen.SavedWords.route) },
+                            label = { Text("Saved (${savedIds.size})") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Bookmark,
+                                    contentDescription = "Saved words",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+                    }
                     items(DummyData.recentLessons) { lesson ->
                         FilterChip(
                             selected = selectedLessonId == lesson.id,
                             onClick = {
                                 selectedLessonId = if (selectedLessonId == lesson.id) null else lesson.id
-                                searchQuery = ""
                             },
                             label = { Text(lesson.title) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = selectedLessonId == DictionaryEngine.PHRASES_LESSON_ID,
+                            onClick = {
+                                selectedLessonId = if (selectedLessonId == DictionaryEngine.PHRASES_LESSON_ID) {
+                                    null
+                                } else {
+                                    DictionaryEngine.PHRASES_LESSON_ID
+                                }
+                            },
+                            label = { Text(DictionaryEngine.PHRASEBOOK_CATEGORY_TITLE) }
                         )
                     }
                 }
@@ -224,8 +215,13 @@ fun DictionaryScreen(
                         )
                     }
                     
-                    items(words) { word ->
-                        DictionaryWordCard(word, ttsManager)
+                    items(words, key = { it.id }) { word ->
+                        DictionaryWordCard(
+                            word = word,
+                            ttsManager = ttsManager,
+                            isSaved = word.id in savedIds,
+                            onToggleSave = { SavedWordsManager.toggle(word.id) }
+                        )
                     }
                 }
             }
@@ -272,10 +268,12 @@ fun EmptySearchResult(query: String) {
 @Composable
 fun DictionaryWordCard(
     word: VocabularyItem,
-    ttsManager: TextToSpeechManager
+    ttsManager: TextToSpeechManager,
+    isSaved: Boolean = false,
+    onToggleSave: () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val isPhrase = word.lessonId == "phrases"
+    val isPhrase = word.lessonId == DictionaryEngine.PHRASES_LESSON_ID
     
     ElevatedCard(
         onClick = { expanded = !expanded },
@@ -455,17 +453,32 @@ fun DictionaryWordCard(
                         .padding(top = DesignSystem.Spacing.md),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    OutlinedButton(
-                        onClick = { /* Add to favorites or personal dictionary */ },
-                        shape = DesignSystem.Shapes.buttonShape
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bookmark,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Save")
+                    if (isSaved) {
+                        FilledTonalButton(
+                            onClick = onToggleSave,
+                            shape = DesignSystem.Shapes.buttonShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Saved")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onToggleSave,
+                            shape = DesignSystem.Shapes.buttonShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BookmarkBorder,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Save")
+                        }
                     }
                 }
             }

@@ -49,6 +49,7 @@ import com.berbersoft.soranfrenchapp.data.LessonMasteryEngine
 import com.berbersoft.soranfrenchapp.data.LessonProgressManager
 import com.berbersoft.soranfrenchapp.data.LessonStudyGuide
 import com.berbersoft.soranfrenchapp.data.LessonStudyGuideProvider
+import com.berbersoft.soranfrenchapp.data.SavedWordsManager
 import com.berbersoft.soranfrenchapp.data.StudyGuideSectionType
 import com.berbersoft.soranfrenchapp.data.TextToSpeechManager
 import com.berbersoft.soranfrenchapp.data.VocabularyItem
@@ -66,6 +67,7 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
     }
     val vocabularyItems = remember(lessonId) { DummyData.getVocabularyForLesson(lessonId) }
     val masteredIds by LessonProgressManager.masteredIds.collectAsState()
+    val savedIds by SavedWordsManager.savedIds.collectAsState()
     val lessonStats = remember(lessonId, masteredIds, vocabularyItems) {
         LessonMasteryEngine.calculateLessonProgress(lessonId, masteredIds, vocabularyItems)
     }
@@ -193,10 +195,12 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
             
             // Vocabulary list
             if (showVocabulary) {
-                items(vocabularyItems) { item ->
+                items(vocabularyItems, key = { it.id }) { item ->
                     VocabularyCard(
                         vocabularyItem = item,
                         isMastered = item.id in masteredIds,
+                        isSaved = item.id in savedIds,
+                        onToggleSave = { SavedWordsManager.toggle(item.id) },
                         onSpeakFrench = { ttsManager.speakFrench(item.french) }
                     )
                 }
@@ -206,6 +210,8 @@ fun LessonDetailScreen(lessonId: String, navController: NavController) {
                     VocabularyCard(
                         vocabularyItem = item,
                         isMastered = item.id in masteredIds,
+                        isSaved = item.id in savedIds,
+                        onToggleSave = { SavedWordsManager.toggle(item.id) },
                         onSpeakFrench = { ttsManager.speakFrench(item.french) }
                     )
                     
@@ -413,10 +419,11 @@ private fun SectionHeader(
 fun VocabularyCard(
     vocabularyItem: VocabularyItem,
     isMastered: Boolean = false,
+    isSaved: Boolean = false,
+    onToggleSave: () -> Unit = {},
     onSpeakFrench: () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var favorite by remember { mutableStateOf(false) }
     
     Card(
         modifier = Modifier
@@ -471,13 +478,13 @@ fun VocabularyCard(
                     }
                     
                     IconButton(
-                        onClick = { favorite = !favorite },
+                        onClick = onToggleSave,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (favorite) RedFrance else MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (isSaved) "Remove from favorites" else "Add to favorites",
+                            tint = if (isSaved) RedFrance else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
